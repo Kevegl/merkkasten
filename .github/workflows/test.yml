@@ -1,0 +1,23 @@
+name: Test
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Image bauen und starten
+        run: |
+          docker compose up -d --build
+          for i in $(seq 20); do curl -fsS localhost:8095/api/health && exit 0; sleep 1; done
+          docker compose logs; exit 1

@@ -1,0 +1,21 @@
+services:
+  merkkasten:
+    build: .
+    image: merkkasten:local
+    container_name: merkkasten
+    restart: unless-stopped
+    ports: ["${HOST_PORT:-8095}:8080"]
+    environment:
+      TZ: ${TZ:-Europe/Zurich}
+      APP_PASSWORD: ${APP_PASSWORD:-}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-1024}
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    logging: {driver: json-file, options: {max-size: "1m", max-file: "2"}}
+volumes:
+  data:

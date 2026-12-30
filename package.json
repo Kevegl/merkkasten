@@ -1,0 +1,21 @@
+{
+  "name": "merkkasten",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Self-hosted flashcards with spaced repetition (FSRS) and Anki import",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22.15" },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "@fontsource-variable/atkinson-hyperlegible-next": "^5.2.0",
+    "dompurify": "3.5.2",
+    "katex": "0.19.5",
+    "ts-fsrs": "6.0.1",
+    "yauzl": "^3.2.0"
+  }
+}

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Merkkasten</title>
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#dce6e5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#10191c" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/vendor/font/index.css">
+  <link rel="stylesheet" href="/vendor/font/wght-italic.css">
+  <link rel="stylesheet" href="/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/theme.js"></script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="top" hidden>
+    <a class="brand" href="#/"><img src="/icon.svg" alt="" width="28" height="28">Merkkasten</a>
+    <nav aria-label="Hauptnavigation">
+      <a href="#/" data-nav="decks">Stapel</a>
+      <a href="#/karten" data-nav="cards">Karten</a>
+      <a href="#/statistik" data-nav="stats">Statistik</a>
+      <a href="#/einstellungen" data-nav="settings">Einstellungen</a>
+    </nav>
+  </header>
+  <main id="view" tabindex="-1"></main>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <noscript>Merkkasten braucht JavaScript.</noscript>
+</body>
+</html>
