@@ -39,12 +39,27 @@ The app is then available at `http://<server>:8095`.
 | `APP_PASSWORD` | empty | Sign-in password. Empty means anyone on the network has access. |
 | `TZ` | `Europe/Zurich` | Time zone. The study day starts at 4 am. |
 | `MAX_UPLOAD_MB` | `1024` | Largest import file |
+| `UPDATE_HOSTS` | empty | Extra host names from which the update button works. IP addresses and names ending in `.ts.net`, `.local` or `.lan` always work. |
 
 Merkkasten is meant for one person on their own network. To reach it from the internet, set a password and use a reverse proxy with HTTPS, or a VPN.
 
 **Proxmox:** Docker inside an LXC container needs `nesting=1`. Merkkasten runs within 512 MB of memory.
 
-**Update:** `git pull && docker compose up -d --build`
+## Updating
+
+Set up once on the server (Linux with systemd):
+
+```sh
+cd merkkasten
+git pull
+sudo deploy/install-updater.sh
+```
+
+From then on *Einstellungen → Update* shows whether there are new changes and installs them with one button. The database is backed up first. If the new version fails to build or start, the previous one keeps running.
+
+The app itself has no access to Docker or the server. It only drops a request file into `update/request/`, which a systemd service picks up. The service pulls the branch you cloned and builds it as root, so whoever can push to that repository decides what runs on your server.
+
+Without the button: `sudo deploy/update.sh install`, or, if the service is not set up, `git pull && docker compose up -d --build`.
 
 ## Moving from Anki
 

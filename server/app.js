@@ -14,6 +14,7 @@ import {
   bulk, ensureDeck, getNote, insertNote, listNotes, listTags, renameDeck, subtree, updateNote, UserError, validateNote,
 } from './notes.js';
 import { answer, buildTree, cardById, countsOf, nextCard, stats, undo } from './study.js';
+import { createUpdater, trustedOrigin } from './update.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const MODULES = join(ROOT, 'node_modules');
@@ -31,8 +32,9 @@ const TYPES = {
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
   + "font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
 
-export function createApp({ db, dataDir, password = '', maxUploadMb = 1024, version = '' }) {
+export function createApp({ db, dataDir, password = '', maxUploadMb = 1024, version = '', updateDir = join(dataDir, 'update'), updateHosts = [] }) {
   const auth = createAuth(db, password);
+  const updater = createUpdater({ db, dataDir, updateDir });
   const routes = [];
   const route = (method, path, handler) => {
     const names = [];
@@ -163,6 +165,18 @@ export function createApp({ db, dataDir, password = '', maxUploadMb = 1024, vers
     } finally {
       rmSync(file, { force: true });
     }
+  });
+
+  /* ---------- Update ---------- */
+
+  route('GET', '/api/update', () => updater.status());
+  route('POST', '/api/update', ({ req, body }) => {
+    // Der eigene Header erzwingt bei fremden Seiten eine Vorabfrage, die hier scheitert.
+    if (req.headers['x-merkkasten-update'] !== '1' || !req.headers.origin) throw new UserError('Anfrage von einer fremden Seite abgelehnt.', 403);
+    if (!trustedOrigin(req.headers.origin, updateHosts)) {
+      throw new UserError('Updates gehen nur über eine Adresse im eigenen Netz. Weitere Namen kannst du mit UPDATE_HOSTS erlauben.', 403);
+    }
+    return updater.request(body.action);
   });
 
   /* ---------- HTTP ---------- */

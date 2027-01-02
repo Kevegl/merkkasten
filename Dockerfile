@@ -4,7 +4,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 
 FROM node:24-alpine
-ENV NODE_ENV=production PORT=8080 DATA_DIR=/data NODE_NO_WARNINGS=1
+ENV NODE_ENV=production PORT=8080 DATA_DIR=/data UPDATE_DIR=/update NODE_NO_WARNINGS=1
 WORKDIR /app
 RUN mkdir /data && chown node:node /data
 COPY --from=deps /app/node_modules ./node_modules
