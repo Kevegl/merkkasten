@@ -5,6 +5,15 @@ import { ensureDeck, insertNote, UserError } from './notes.js';
 const NAMED = { comma: ',', semicolon: ';', tab: '\t', space: ' ', pipe: '|', colon: ':' };
 const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\r?\n/g, '<br>');
 
+// Ein Anführungszeichen am Feldanfang gilt nur, wenn das schliessende direkt vor dem Feldende steht.
+// Sonst ist es ein normales Zeichen, damit ein vergessenes nicht den Rest der Datei verschluckt.
+function closesProperly(text, from, sep) {
+  for (let i = from; (i = text.indexOf('"', i)) >= 0; i += 2) {
+    if (text[i + 1] !== '"') return i + 1 === text.length || [sep, '\n', '\r'].includes(text[i + 1]);
+  }
+  return false;
+}
+
 export function parseDelimited(text, sep) {
   const rows = [];
   let row = [];
@@ -16,7 +25,7 @@ export function parseDelimited(text, sep) {
       if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; }
       else if (ch === '"') quoted = false;
       else cell += ch;
-    } else if (ch === '"' && cell === '') quoted = true;
+    } else if (ch === '"' && cell === '' && closesProperly(text, i + 1, sep)) quoted = true;
     else if (ch === sep) { row.push(cell); cell = ''; }
     else if (ch === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
     else if (ch !== '\r') cell += ch;

@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { renderCloze } from '../public/cloze.js';
 import { createApp } from '../server/app.js';
-import { dailyBackup, openDb } from '../server/db.js';
-import { importApkg, renderTemplate } from '../server/import-apkg.js';
+import { decodeText } from '../public/decode.js';
+import { dailyBackup, openDb, SCHEMA } from '../server/db.js';
+import { convert, importApkg, renderTemplate } from '../server/import-apkg.js';
 import { importText, parseDelimited } from '../server/import-text.js';
-import { ensureDeck, insertNote, listNotes, renameDeck, updateNote } from '../server/notes.js';
+import { bulk, ensureDeck, insertNote, listNotes, renameDeck, updateNote } from '../server/notes.js';
 import { answer, buildTree, countsOf, dayStart, nextCard, schedule, stats, undo } from '../server/study.js';
 
 const DAY = 86_400_000;
@@ -121,7 +123,73 @@ describe('Notizen und Stapel', () => {
   });
 });
 
+describe('Nummern gelöschter Einträge', () => {
+  test('neue Karte und neuer Stapel erben nichts', () => {
+    const d = deck(); const old = note(d);
+    db.prepare('UPDATE decks SET new_per_day=1').run();
+    answer(db, nextCard(db, d, NOW).card.id, 3, 0, 0, NOW);
+    bulk(db, { ids: [old], action: 'delete' });
+    assert.notEqual(note(d, 'neu'), old);
+    assert.equal(undo(db, NOW), null);
+    db.prepare('DELETE FROM decks').run();
+    const e = deck('Neu'); note(e);
+    db.prepare('UPDATE decks SET new_per_day=1').run();
+    assert.equal(open(e).new, 1);
+  });
+  test('Migration behält Daten und überspringt Nummern aus alten Antworten', () => {
+    const d = mkdtempSync(join(tmpdir(), 'mk-'));
+    openDb(d).close();
+    rmSync(join(d, 'merkkasten.db'));
+    const v1 = new DatabaseSync(join(d, 'merkkasten.db'));
+    v1.exec(`${SCHEMA} PRAGMA user_version=1;`);
+    const deckId = ensureDeck(v1, 'A::B', NOW);
+    insertNote(v1, { deckId, type: 'reversed', front: 'f', back: 'b' }, NOW);
+    v1.prepare('INSERT INTO reviews (card_id,note_id,deck_id,ts,rating,state) VALUES (40,30,20,?,3,0)').run(NOW);
+    const dump = (x) => ['decks', 'notes', 'cards', 'reviews'].map((t) => x.prepare(`SELECT * FROM ${t}`).all());
+    const before = dump(v1);
+    v1.close();
+    const v2 = openDb(d);
+    assert.deepEqual(dump(v2), before);
+    assert.ok(readdirSync(join(d, 'backups')).includes('vor-migration-2.db'));
+    assert.equal(v2.prepare(`SELECT count(*) n FROM sqlite_master WHERE name IN ('notes_deck','cards_due')`).get().n, 2);
+    assert.equal(ensureDeck(v2, 'C', NOW), 21);
+    assert.equal(insertNote(v2, { deckId, type: 'basic', front: 'x', back: 'y' }, NOW), 31);
+    assert.equal(v2.prepare('SELECT max(id) n FROM cards').get().n, 41);
+    v2.prepare('DELETE FROM decks WHERE id=?').run(deckId);
+    assert.equal(v2.prepare('SELECT count(*) n FROM cards').get().n, 0);
+    v2.close();
+    openDb(d).close();
+  });
+});
+
 describe('Import', () => {
+  test('Text: offenes Anführungszeichen verschluckt nichts', () => {
+    assert.deepEqual(parseDelimited('eins;a\n"zwei;b\n"drei";c\r\n"Hallo" sagte er;"d"', ';'), [['eins', 'a'], ['"zwei', 'b'], ['drei', 'c'], ['"Hallo" sagte er', 'd']]);
+    assert.deepEqual(parseDelimited('"";"a""b"', ';'), [['', 'a"b']]);
+  });
+  test('Text: Umlaute aus UTF-8, Windows-1252 und UTF-16', () => {
+    const bytes = (b) => new Uint8Array(b).buffer;
+    assert.equal(decodeText(new TextEncoder().encode('Käse').buffer), 'Käse');
+    assert.equal(decodeText(bytes([0x4b, 0xe4, 0x73, 0x65])), 'Käse');
+    assert.equal(decodeText(bytes([0xff, 0xfe, 0xe4, 0])), 'ä');
+    assert.equal(decodeText(bytes([])), '');
+  });
+  test('Lückentext behält die Umgebung aus der Vorlage', () => {
+    const type = (q, a) => ({ cloze: true, fields: ['Text', 'Titel', 'Extra'], templates: [{ q, a }] });
+    const n = { tags: '', flds: '{{c1::x}} y\x1fGeo\x1fmehr' };
+    const run = (q, a) => { const [c] = convert(type(q, a), n, []); return [c.front, c.back]; };
+    assert.deepEqual(run('{{cloze:Text}}', '{{cloze:Text}}<br>{{Extra}}'), ['{{c1::x}} y', 'mehr']);
+    assert.deepEqual(run('<b>{{Titel}}</b> {{cloze:Text}}', '<b>{{Titel}}</b> {{cloze:Text}}<br>{{Extra}}'), ['<b>Geo</b> {{c1::x}} y', 'mehr']);
+    assert.deepEqual(run('{{cloze:Text}}<i>{{Titel}}</i>{{hint:Extra}}', '{{cloze:Text}}<i>{{Titel}}</i>{{Extra}}'), ['{{c1::x}} y<i>Geo</i>', 'mehr']);
+    assert.deepEqual(run('{{cloze:Text}}', '{{Extra}}'), ['{{c1::x}} y', 'mehr']);
+  });
+  test('Stapel löschen und neu importieren verdoppelt die Antworten nicht', async () => {
+    await importApkg(db, dir, fixture('anki-new.apkg'));
+    db.prepare('DELETE FROM decks').run();
+    await importApkg(db, dir, fixture('anki-new.apkg'));
+    assert.equal(db.prepare('SELECT count(*) n FROM reviews').get().n, 2);
+    assert.equal(db.prepare('SELECT count(*) n FROM reviews r JOIN cards c ON c.id=r.card_id AND c.note_id=r.note_id').get().n, 2);
+  });
   test('Text: Trennzeichen, Anführungszeichen, HTML wird maskiert', () => {
     assert.deepEqual(parseDelimited('"a;1";"b\n""x"""\nc;d', ';'), [['a;1', 'b\n"x"'], ['c', 'd']]);
     const r = importText(db, { text: '1 < 2;wahr;mathe logik\n;leer', deckName: 'T' });

@@ -2,7 +2,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, readdirSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
-const SCHEMA = `
+// Fassung 1. Spätere Änderungen stehen in den Migrationen, auch für neue Datenbanken.
+export const SCHEMA = `
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE decks (
   id INTEGER PRIMARY KEY,
@@ -63,10 +64,39 @@ export function openDb(dataDir) {
   for (const f of readdirSync(join(dataDir, 'tmp'))) rmSync(join(dataDir, 'tmp', f), { force: true });
   const db = new DatabaseSync(join(dataDir, 'merkkasten.db'));
   db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL;');
-  if (db.prepare('PRAGMA user_version').get().user_version === 0) {
+  const version = db.prepare('PRAGMA user_version').get().user_version;
+  if (version === 0) {
     tx(db, () => db.exec(SCHEMA + 'PRAGMA user_version=1;'));
+  } else if (version < 2) {
+    snapshot(db, join(dataDir, 'backups', 'vor-migration-2.db'));
   }
+  if (version < 2) neverReuseIds(db);
   return db;
+}
+
+// Migration 2: Nummern gelöschter Zeilen nicht neu vergeben. Antworten bleiben für die Statistik
+// liegen und würden sonst einer neuen Karte mit derselben Nummer zugerechnet.
+function neverReuseIds(db) {
+  db.exec('PRAGMA foreign_keys=OFF'); // Sonst löscht DROP TABLE die abhängigen Zeilen mit.
+  try {
+    tx(db, () => {
+      for (const [table, column] of [['decks', 'deck_id'], ['notes', 'note_id'], ['cards', 'card_id']]) {
+        const { sql } = db.prepare(`SELECT sql FROM sqlite_master WHERE type='table' AND name=?`).get(table);
+        const indexes = db.prepare(`SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL`).all(table);
+        db.exec(sql.replace(`CREATE TABLE ${table}`, `CREATE TABLE ${table}_neu`).replace('id INTEGER PRIMARY KEY', 'id INTEGER PRIMARY KEY AUTOINCREMENT'));
+        db.exec(`INSERT INTO ${table}_neu SELECT * FROM ${table}; DROP TABLE ${table}; ALTER TABLE ${table}_neu RENAME TO ${table};`);
+        for (const i of indexes) db.exec(i.sql);
+        // Auch Nummern überspringen, die nur noch in alten Antworten vorkommen.
+        db.exec(`DELETE FROM sqlite_sequence WHERE name='${table}';
+          INSERT INTO sqlite_sequence (name,seq) SELECT '${table}', max(
+            (SELECT coalesce(max(id),0) FROM ${table}), (SELECT coalesce(max(${column}),0) FROM reviews));`);
+      }
+      if (db.prepare('PRAGMA foreign_key_check').get()) throw new Error('Migration 2: Die Datenbank enthält verwaiste Einträge.');
+      db.exec('PRAGMA user_version=2;');
+    });
+  } finally {
+    db.exec('PRAGMA foreign_keys=ON');
+  }
 }
 
 export function tx(db, fn) {
