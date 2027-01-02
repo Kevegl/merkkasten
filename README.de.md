@@ -39,12 +39,27 @@ Danach läuft die App auf `http://<server>:8095`.
 | `APP_PASSWORD` | leer | Passwort für die Anmeldung. Leer heisst: Jeder im Netzwerk hat Zugriff. |
 | `TZ` | `Europe/Zurich` | Zeitzone. Der Lerntag beginnt um 4 Uhr. |
 | `MAX_UPLOAD_MB` | `1024` | Grösste erlaubte Importdatei |
+| `UPDATE_HOSTS` | leer | Weitere Namen, unter denen der Update-Knopf funktioniert. IP-Adressen und Namen auf `.ts.net`, `.local` oder `.lan` gehen immer. |
 
 Merkkasten ist für eine Person im eigenen Netz gedacht. Für den Zugriff aus dem Internet brauchst du ein Passwort und einen Reverse Proxy mit HTTPS oder ein VPN.
 
 **Proxmox:** Docker in einem LXC-Container braucht die Option `nesting=1`. Merkkasten kommt mit 512 MB Arbeitsspeicher aus.
 
-**Aktualisieren:** `git pull && docker compose up -d --build`
+## Aktualisieren
+
+Einmal auf dem Server einrichten (Linux mit systemd):
+
+```sh
+cd merkkasten
+git pull
+sudo deploy/install-updater.sh
+```
+
+Danach zeigt *Einstellungen → Update*, ob es Änderungen gibt, und installiert sie per Knopf. Vorher wird die Datenbank gesichert. Lässt sich die neue Version nicht bauen oder nicht starten, läuft die bisherige weiter.
+
+Die App selbst hat keinen Zugriff auf Docker oder den Server. Sie legt nur eine Anforderung in `update/request/` ab, die ein systemd-Dienst ausführt. Er holt den Stand des Branches, den du geklont hast, und baut ihn als root. Wer in dieses Repository schreiben darf, bestimmt also, was auf deinem Server läuft.
+
+Ohne Knopf geht es auch: `sudo deploy/update.sh install`, oder ohne eingerichteten Dienst `git pull && docker compose up -d --build`.
 
 ## Aus Anki übernehmen
 

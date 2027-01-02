@@ -9,8 +9,12 @@ services:
       TZ: ${TZ:-Europe/Zurich}
       APP_PASSWORD: ${APP_PASSWORD:-}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-1024}
+      UPDATE_HOSTS: ${UPDATE_HOSTS:-}
     volumes:
       - data:/data
+      # Update-Knopf: Die App legt hier nur eine Anforderung ab, siehe deploy/update.sh.
+      - ./update/request:/update/request
+      - ./update/status:/update/status:ro
     read_only: true
     tmpfs: ["/tmp"]
     cap_drop: [ALL]

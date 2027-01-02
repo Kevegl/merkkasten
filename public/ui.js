@@ -33,12 +33,12 @@ export function toast(message, isError = false) {
 
 /* ---------- Server ---------- */
 
-export async function api(path, { method = 'GET', body, raw } = {}) {
+export async function api(path, { method = 'GET', body, raw, headers = {} } = {}) {
   let res;
   try {
     res = await fetch(`/api${path}`, {
       method: body !== undefined || raw ? (method === 'GET' ? 'POST' : method) : method,
-      headers: body !== undefined ? { 'Content-Type': 'application/json' } : {},
+      headers: body !== undefined ? { 'Content-Type': 'application/json', ...headers } : headers,
       body: raw ?? (body !== undefined ? JSON.stringify(body) : undefined),
     });
   } catch {
