@@ -82,6 +82,7 @@ describe('Update', { skip: process.platform !== 'linux' }, () => {
     assert.equal(s.state, 'failed');
     assert.match(s.error, /bisherige Version läuft weiter/);
     assert.equal(s.behind, 1);
+    assert.equal(git(host, 'rev-parse', 'HEAD'), git(origin, 'rev-parse', 'HEAD~1'));
   });
   test('installiert und sichert vorher die Datenbank', async () => {
     assert.equal((await post('install')).status, 200);

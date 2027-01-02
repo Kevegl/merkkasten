@@ -36,14 +36,21 @@ check() {
   date +%s > "$private/checked"
 }
 
+# Nach einem Fehlschlag den Code zurücksetzen, damit ein späteres «docker compose up --build» nicht den kaputten Stand baut.
+abort() {
+  git reset --quiet --keep "$before"
+  fail "$1"
+}
+
 install_update() {
+  before=$(git rev-parse HEAD)
   git merge --quiet --ff-only '@{upstream}' || fail 'Auf dem Server gibt es eigene Änderungen am Code. Bitte von Hand aktualisieren.'
   docker image tag "$IMAGE" merkkasten:previous 2>/dev/null
-  docker compose build || fail 'Das neue Image liess sich nicht bauen. Die bisherige Version läuft weiter.'
+  docker compose build || abort 'Das neue Image liess sich nicht bauen. Die bisherige Version läuft weiter.'
   if ! docker compose up -d --no-build --wait --wait-timeout 120; then
     docker image tag merkkasten:previous "$IMAGE" && docker compose up -d --no-build --wait --wait-timeout 120 \
-      && fail 'Die neue Version ist nicht gestartet. Die bisherige läuft wieder.'
-    fail 'Die neue Version ist nicht gestartet. Das Protokoll steht in: docker compose logs'
+      && abort 'Die neue Version ist nicht gestartet. Die bisherige läuft wieder.'
+    abort 'Die neue Version ist nicht gestartet. Das Protokoll steht in: docker compose logs'
   fi
   git rev-parse HEAD > "$private/installed"
   docker image prune -f >/dev/null 2>&1
