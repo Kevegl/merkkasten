@@ -159,16 +159,32 @@ const tidy = (html) => html
   .replace(/\[latex\]([\s\S]*?)\[\/latex\]/g, '$1')
   .replace(/^(\s|<br\s*\/?>|<hr[^>]*>)+|(\s|<br\s*\/?>|<hr[^>]*>)+$/gi, '');
 
+// Die Antwort zeigt den ganzen Lückentext samt Umgebung schon selbst.
+// Von der Rückseite bleibt darum nur, was nicht auch auf der Vorderseite steht.
+function clozeExtra(question, answer, values, field) {
+  const MARK = '\x1e';
+  const split = (tpl) => {
+    const [before, ...rest] = renderTemplate(tpl, { ...values, [field]: MARK }).split(MARK);
+    return rest.length ? [before, rest.join('')] : ['', before];
+  };
+  const [qBefore, qAfter] = split(question);
+  const [aBefore, aAfter] = split(answer);
+  return (aBefore === qBefore ? '' : aBefore) + (aAfter.startsWith(qAfter) ? aAfter.slice(qAfter.length) : aAfter);
+}
+
 // Zerlegt eine Anki-Notiz in Vorder-/Rückseiten.
-function convert(type, note, cards) {
+export function convert(type, note, cards) {
   const values = { Tags: note.tags.trim(), FrontSide: '' };
   note.flds.split('\x1f').forEach((v, i) => { values[type.fields[i]] = v; });
   if (type.cloze) {
     const t = type.templates[0];
     const field = /\{\{[^{}]*cloze:([^{}:]+)\}\}/.exec(t?.q ?? '')?.[1].trim();
-    const front = tidy(values[field] ?? '');
-    if (!field || /\{\{c\d+::image-occlusion:/.test(front) || !clozeNumbers(front).length) return [];
-    const back = tidy(renderTemplate(t.a, { ...values, [field]: '' }));
+    if (!field || /\{\{c\d+::image-occlusion:/.test(values[field] ?? '')) return [];
+    // Ankis «hint» ist auf der Vorderseite zugeklappt und darf dort nicht offen stehen.
+    const question = t.q.replace(/\{\{hint:[^{}]*\}\}/g, '');
+    const front = tidy(renderTemplate(question, values));
+    if (!clozeNumbers(front).length) return [];
+    const back = tidy(clozeExtra(question, t.a, values, field));
     return [{ type: 'cloze', front, back, cards: new Map(cards.map((c) => [c.ord, c])), key: '' }];
   }
   const sides = cards.map((c) => {
@@ -297,6 +313,9 @@ export async function importApkg(db, dataDir, file, { withProgress = true, now =
       const suspend = db.prepare('UPDATE cards SET suspended=1 WHERE note_id=? AND ord=?');
       const cardId = db.prepare('SELECT id FROM cards WHERE note_id=? AND ord=?');
       const addReview = db.prepare('INSERT INTO reviews (card_id,note_id,deck_id,ts,rating,state,duration) VALUES (?,?,?,?,?,?,?)');
+      // Nach dem Löschen eines Stapels liegen seine importierten Antworten noch da. Sie werden wieder zugeordnet statt verdoppelt.
+      const adoptReview = db.prepare(`UPDATE reviews SET card_id=?,note_id=?,deck_id=? WHERE id=(SELECT id FROM reviews r
+        WHERE ts=? AND prev IS NULL AND NOT EXISTS (SELECT 1 FROM cards WHERE id=r.card_id) LIMIT 1)`);
       const revlog = col.prepare('SELECT id,ease,time,type FROM revlog WHERE cid=? AND ease>0 ORDER BY id');
       for (const it of items) {
         const first = it.cards.values().next().value;
@@ -321,6 +340,7 @@ export async function importApkg(db, dataDir, file, { withProgress = true, now =
           const own = cardId.get(id, ord)?.id;
           if (!own) continue;
           revlog.all(c.id).forEach((r, i) => {
+            if (adoptReview.run(own, id, data.deckId, r.id).changes) return;
             addReview.run(own, id, data.deckId, r.id, Math.min(4, r.ease), i === 0 ? 0 : { 1: 2, 2: 3 }[r.type] ?? 1, Math.min(60_000, Math.max(0, r.time)));
           });
         }

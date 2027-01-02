@@ -1,3 +1,4 @@
+import { decodeText } from './decode.js';
 import { openEditor } from './editor.js';
 import { api, attempt, confirmDialog, deckName, dialog, flatDecks, h, plural, toast } from './ui.js';
 
@@ -137,7 +138,7 @@ export function importDialog(tree, onDone) {
       try {
         const r = isApkg()
           ? await api(`/import/apkg?progress=${progress.checked ? 1 : 0}`, { raw: file.files[0] })
-          : await api('/import/text', { body: { text: file.files[0] ? await file.files[0].text() : text.value, deckId: Number(target.value) || null, deckName: name.value, reversed: reversed.checked } });
+          : await api('/import/text', { body: { text: file.files[0] ? decodeText(await file.files[0].arrayBuffer()) : text.value, deckId: Number(target.value) || null, deckName: name.value, reversed: reversed.checked } });
         const parts = [`${r.added} hinzugefügt`, r.updated && `${r.updated} aktualisiert`, r.skipped && `${r.skipped} übersprungen (leer oder nicht unterstützt)`].filter(Boolean);
         d.close(); toast(`Import fertig: ${parts.join(', ')}`); onDone();
       } catch (x) { error.textContent = x.message; } finally { submit.disabled = false; submit.textContent = 'Importieren'; }

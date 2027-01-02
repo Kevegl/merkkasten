@@ -89,7 +89,7 @@ export async function studyView(root, deck) {
     if (key === 'z' && state.canUndo) return void undo();
     if (!state.card) return;
     if (key === ' ' || key === 'enter') {
-      if (key === 'enter' && e.target.closest?.('a,button')) return;
+      if (e.target.closest?.(key === 'enter' ? 'a,button' : 'button')) return; // Der gewählte Knopf reagiert selbst.
       e.preventDefault();
       if (revealed) grade(3); else reveal();
     } else if (revealed && '1234'.includes(key)) grade(Number(key));
